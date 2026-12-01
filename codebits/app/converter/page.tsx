@@ -167,8 +167,9 @@ export default function DocumentConverterPage() {
       return;
     }
 
-    setFiles(validFiles);
-    const firstFile = validFiles[0];
+    const singleFile = validFiles[0];
+    setFiles([singleFile]);
+    const firstFile = singleFile;
     const firstName = firstFile.name.toLowerCase();
 
     // Configure target interchange format
@@ -701,7 +702,6 @@ export default function DocumentConverterPage() {
               <input
                 ref={fileInputRef}
                 type="file"
-                multiple
                 accept=".pdf,.docx,.png,.jpg,.jpeg,.webp,.bmp"
                 className="hidden"
                 onChange={(e) => {
@@ -722,7 +722,7 @@ export default function DocumentConverterPage() {
 
               <div className="space-y-1">
                 <p className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                  Drag and drop files here, or browse
+                  Drag and drop a file here, or browse
                 </p>
                 <p className="text-xs font-mono text-[var(--text-muted)]">
                   Supports PDF books, Word documents, &amp; Photos / Scans (.png, .jpg, .webp)
