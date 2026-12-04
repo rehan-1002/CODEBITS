@@ -72,8 +72,16 @@ export async function generateContentWithFailover(options: {
   config?: any;
 }): Promise<{ text: string; modelUsed: string }> {
   let lastError: any = null;
+  let hadRecitation = false;
+  const startedAt = Date.now();
 
   for (const model of GEMINI_MODEL_CASCADE) {
+    // Guard against exceeding serverless function timeout (60s)
+    const elapsed = Date.now() - startedAt;
+    if (elapsed > 45000 && lastError) {
+      break;
+    }
+
     try {
       const ai = getGeminiClient();
       const config = {
@@ -89,6 +97,8 @@ export async function generateContentWithFailover(options: {
         delete config.thinkingConfig;
       }
 
+      const perModelTimeoutMs = model.includes('lite') ? 16000 : 40000;
+
       const runOnce = async (overrideTemp?: number, recitationSafe?: boolean) => {
         const callConfig = overrideTemp !== undefined ? { ...config, temperature: overrideTemp } : { ...config };
         let callContents = options.contents;
@@ -100,7 +110,7 @@ export async function generateContentWithFailover(options: {
                 parts: [
                   ...msg.parts,
                   {
-                    text: '\n\nIMPORTANT FORMAT NOTE: Output the questions and mathematical expressions as clean structured Markdown and LaTeX (using $...$ / $$...$$ and numbered bold headings like **Question 1:**). Summarize or normalize boilerplate phrasing cleanly while keeping every number, symbol, equation, and option accurate.',
+                    text: '\n\nIMPORTANT FORMAT NOTE: Output the questions and mathematical expressions as clean structured Markdown and LaTeX (using $...$ / $$...$$ and numbered bold headings like **Question 1:**). Normalize surrounding wording cleanly while keeping every number, symbol, equation, and option accurate.',
                   },
                 ],
               };
@@ -108,11 +118,15 @@ export async function generateContentWithFailover(options: {
             return msg;
           });
         }
-        const response = await ai.models.generateContent({
+        const apiPromise = ai.models.generateContent({
           model,
           contents: callContents,
           config: callConfig,
         });
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`Model ${model} timed out after ${perModelTimeoutMs}ms`)), perModelTimeoutMs)
+        );
+        const response = await Promise.race([apiPromise, timeoutPromise]);
         const partsText = response.candidates?.[0]?.content?.parts
           ?.map((p: any) => (typeof p?.text === 'string' ? p.text : ''))
           .join('')
@@ -121,17 +135,24 @@ export async function generateContentWithFailover(options: {
         return { resolvedText, response };
       };
 
-      let { resolvedText, response } = await runOnce();
+      const initialTemp = hadRecitation ? 0.45 : config.temperature;
+      let { resolvedText, response } = await runOnce(initialTemp, hadRecitation);
+
       if (!resolvedText) {
         const cand = response.candidates?.[0];
         const reason = cand?.finishReason || 'UNKNOWN';
-        const isRecitation = reason === 'RECITATION';
+        if (reason === 'RECITATION') {
+          hadRecitation = true;
+        }
         console.warn(
-          `[GEMINI FAILOVER] Model ${model} returned empty at temp=${config.temperature} (finishReason=${reason}). Retrying with temperature=${isRecitation ? 0.45 : 0.25}...`
+          `[GEMINI FAILOVER] Model ${model} returned empty (finishReason=${reason}).`
         );
-        const retry = await runOnce(isRecitation ? 0.45 : 0.25, isRecitation);
-        resolvedText = retry.resolvedText;
-        response = retry.response;
+        // Only retry inline on the heavier fallback model if time permits; skip retrying lite so we move fast
+        if (!model.includes('lite') && Date.now() - startedAt < 25000) {
+          const retry = await runOnce(0.45, true);
+          resolvedText = retry.resolvedText;
+          response = retry.response;
+        }
       }
 
       if (resolvedText) {
