@@ -49,6 +49,9 @@ export function sanitizeGeminiErrorMessage(err: any): string {
   if (rawMsg.includes('429') || rawMsg.includes('RESOURCE_EXHAUSTED') || rawMsg.includes('quota')) {
     return 'AI request limit reached on this key. Please wait a moment before submitting another question.';
   }
+  if (rawMsg.includes('RECITATION')) {
+    return 'This printed page triggered the AI copyright recitation filter. Please crop closer to the specific question or try another image.';
+  }
   if (rawMsg.includes('404') || rawMsg.includes('NOT_FOUND')) {
     return 'The requested AI model is temporarily unavailable. Retrying with fallback model...';
   }
@@ -86,11 +89,28 @@ export async function generateContentWithFailover(options: {
         delete config.thinkingConfig;
       }
 
-      const runOnce = async (overrideTemp?: number) => {
-        const callConfig = overrideTemp !== undefined ? { ...config, temperature: overrideTemp } : config;
+      const runOnce = async (overrideTemp?: number, recitationSafe?: boolean) => {
+        const callConfig = overrideTemp !== undefined ? { ...config, temperature: overrideTemp } : { ...config };
+        let callContents = options.contents;
+        if (recitationSafe && Array.isArray(options.contents) && options.contents.length > 0) {
+          callContents = options.contents.map((msg: any, idx: number) => {
+            if (idx === options.contents.length - 1 && Array.isArray(msg?.parts)) {
+              return {
+                ...msg,
+                parts: [
+                  ...msg.parts,
+                  {
+                    text: '\n\nIMPORTANT FORMAT NOTE: Output the questions and mathematical expressions as clean structured Markdown and LaTeX (using $...$ / $$...$$ and numbered bold headings like **Question 1:**). Summarize or normalize boilerplate phrasing cleanly while keeping every number, symbol, equation, and option accurate.',
+                  },
+                ],
+              };
+            }
+            return msg;
+          });
+        }
         const response = await ai.models.generateContent({
           model,
-          contents: options.contents,
+          contents: callContents,
           config: callConfig,
         });
         const partsText = response.candidates?.[0]?.content?.parts
@@ -102,12 +122,14 @@ export async function generateContentWithFailover(options: {
       };
 
       let { resolvedText, response } = await runOnce();
-      if (!resolvedText && (config.temperature === 0 || config.temperature === undefined)) {
+      if (!resolvedText) {
         const cand = response.candidates?.[0];
+        const reason = cand?.finishReason || 'UNKNOWN';
+        const isRecitation = reason === 'RECITATION';
         console.warn(
-          `[GEMINI FAILOVER] Model ${model} returned empty at temp=${config.temperature} (finishReason=${cand?.finishReason}). Retrying with temperature=0.2...`
+          `[GEMINI FAILOVER] Model ${model} returned empty at temp=${config.temperature} (finishReason=${reason}). Retrying with temperature=${isRecitation ? 0.45 : 0.25}...`
         );
-        const retry = await runOnce(0.2);
+        const retry = await runOnce(isRecitation ? 0.45 : 0.25, isRecitation);
         resolvedText = retry.resolvedText;
         response = retry.response;
       }

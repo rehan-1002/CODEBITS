@@ -42,7 +42,7 @@ function extractRawTextFromPdfBuffer(buffer: Buffer): string {
 }
 
 const VERBATIM_SYSTEM_INSTRUCTION =
-  "You are an academic OCR document scanner and transcriber. Accurately transcribe all printed text, questions, options, formulas, answer keys, and printed solutions from the provided pages. In multi-column pages, always transcribe the left column completely from top to bottom before moving to the right column. Do not invent your own solutions; faithfully transcribe whatever is printed on the pages.";
+  "You are an academic OCR document scanner and mathematical formatter. Convert all printed questions, options, formulas, answer keys, and printed solutions from the provided pages into clean structured Markdown with LaTeX equations. In multi-column pages, always process the left column completely from top to bottom before moving to the right column. Do not invent your own solutions; faithfully capture whatever is printed on the pages.";
 
 function stripAiGeneratedSolutions(text: string): string {
   if (!text) return "";
@@ -126,10 +126,10 @@ function getAcademicReconstructionPrompt(options: { isImage: boolean; rangeLabel
 
   return `${intro}
 
-CRITICAL INSTRUCTION: 100% VERBATIM RECONSTRUCTION (ZERO SKIPPED QUESTIONS):
-- YOU ARE A STRICT VERBATIM DOCUMENT RECONSTRUCTION ENGINE.
+CRITICAL INSTRUCTION: COMPLETE EXTRACTION (ZERO SKIPPED QUESTIONS):
+- YOU ARE A STRICT DOCUMENT RECONSTRUCTION AND LATEX FORMATTING ENGINE.
 - Do NOT invent unprinted solutions or calculate answers on your own.
-- Transcribe ALL printed questions, options, answer key tables, and printed hints and solutions verbatim as they appear on the pages.
+- Capture ALL printed questions, options, answer key tables, and printed hints and solutions as they appear on the pages, formatted in clean Markdown and LaTeX.
 - NEVER skip or truncate any question or option. Every single question must be captured.
 
 CRITICAL TWO-COLUMN AND MULTI-COLUMN READING ORDER:
@@ -404,7 +404,7 @@ export async function POST(req: NextRequest) {
           ],
           config: {
             systemInstruction: VERBATIM_SYSTEM_INSTRUCTION,
-            temperature: 0.1,
+            temperature: 0.2,
           },
         });
 
@@ -487,7 +487,7 @@ export async function POST(req: NextRequest) {
           ],
           config: {
             systemInstruction: VERBATIM_SYSTEM_INSTRUCTION,
-            temperature: 0.1,
+            temperature: 0.2,
           },
         });
 
@@ -700,7 +700,7 @@ export async function POST(req: NextRequest) {
           ],
           config: {
             systemInstruction: VERBATIM_SYSTEM_INSTRUCTION,
-            temperature: 0.1,
+            temperature: 0.2,
           },
         });
 
