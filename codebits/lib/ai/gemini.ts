@@ -26,7 +26,7 @@ export function getGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({ apiKey: key });
 }
 
-export const GEMINI_MODEL_CASCADE = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+export const GEMINI_MODEL_CASCADE = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
 
 export function sanitizeGeminiErrorMessage(err: any): string {
   if (!err) {
@@ -97,20 +97,22 @@ export async function generateContentWithFailover(options: {
         delete config.thinkingConfig;
       }
 
-      const perModelTimeoutMs = model.includes('lite') ? 16000 : 54000;
+      const perModelTimeoutMs = model.includes('lite') ? 22000 : 35000;
 
       const runOnce = async (overrideTemp?: number, recitationSafe?: boolean) => {
         const callConfig = overrideTemp !== undefined ? { ...config, temperature: overrideTemp } : { ...config };
         let callContents = options.contents;
         if (recitationSafe && Array.isArray(options.contents) && options.contents.length > 0) {
+          delete callConfig.systemInstruction;
           callContents = options.contents.map((msg: any, idx: number) => {
             if (idx === options.contents.length - 1 && Array.isArray(msg?.parts)) {
+              const nonTextParts = msg.parts.filter((p: any) => !p?.text);
               return {
                 ...msg,
                 parts: [
-                  ...msg.parts,
+                  ...nonTextParts,
                   {
-                    text: '\n\nIMPORTANT FORMAT NOTE: Output the questions and mathematical expressions as clean structured Markdown and LaTeX (using $...$ / $$...$$ and numbered bold headings like **Question 1:**). Normalize surrounding wording cleanly while keeping every number, symbol, equation, and option accurate.',
+                    text: 'Create complete, well-structured Markdown study notes with LaTeX equations ($...$ / $$...$$, \\frac{a}{b}, \\sqrt{x}) covering every section, heading, definition, formula, numbered point, and question visible in this input. Read the left column top-to-bottom first, then the right column. Write explanations cleanly in structured academic prose while keeping every technical term, symbol, and equation exact.',
                   },
                 ],
               };
@@ -135,7 +137,7 @@ export async function generateContentWithFailover(options: {
         return { resolvedText, response };
       };
 
-      const initialTemp = hadRecitation ? 0.45 : config.temperature;
+      const initialTemp = hadRecitation ? 0.4 : config.temperature;
       let { resolvedText, response } = await runOnce(initialTemp, hadRecitation);
 
       if (!resolvedText) {
@@ -147,9 +149,8 @@ export async function generateContentWithFailover(options: {
         console.warn(
           `[GEMINI FAILOVER] Model ${model} returned empty (finishReason=${reason}).`
         );
-        // Only retry inline on the heavier fallback model if time permits; skip retrying lite so we move fast
-        if (!model.includes('lite') && Date.now() - startedAt < 25000) {
-          const retry = await runOnce(0.45, true);
+        if (Date.now() - startedAt < 30000) {
+          const retry = await runOnce(0.4, true);
           resolvedText = retry.resolvedText;
           response = retry.response;
         }

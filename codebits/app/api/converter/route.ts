@@ -56,7 +56,7 @@ function stripAiGeneratedSolutions(text: string): string {
     cleaned = cleaned.replace(/^```[a-zA-Z]*\n?/, "").replace(/\n?```$/, "");
   }
   // Strip any leading conversational intro lines (e.g. "Here is the transcribed text...")
-  cleaned = cleaned.replace(/^Here (?:is|are) the [^\n]*:\s*\n+(?:---\s*\n+)?/i, "");
+  cleaned = cleaned.replace(/^Here (?:is|are) the [^\n]*[:.]\s*\n+(?:---\s*\n+)?/i, "");
   return cleaned.trim();
 }
 
