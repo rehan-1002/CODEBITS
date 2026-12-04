@@ -31,6 +31,15 @@ export const GEMINI_MODEL_CASCADE = ['gemini-2.5-flash', 'gemini-3.5-flash-lite'
 export function sanitizeGeminiErrorMessage(err: any): string {
   const rawMsg = typeof err === 'string' ? err : err?.message || JSON.stringify(err);
 
+  if (
+    rawMsg.includes('401') ||
+    rawMsg.includes('403') ||
+    rawMsg.includes('ACCOUNT_STATE_INVALID') ||
+    rawMsg.includes('API_KEY_INVALID') ||
+    rawMsg.includes('bound service account')
+  ) {
+    return 'The configured Gemini API key is disabled or invalid. Please update GEMINI_API_KEY with an active Google AI Studio key.';
+  }
   if (rawMsg.includes('503') || rawMsg.includes('high demand') || rawMsg.includes('UNAVAILABLE')) {
     return 'Google AI servers are currently experiencing temporary high demand. Please try again in a few seconds.';
   }
@@ -82,7 +91,15 @@ export async function generateContentWithFailover(options: {
       } catch (err: any) {
         lastError = err;
         console.warn(`[GEMINI FAILOVER] Model ${model} (attempt ${attempt + 1}) returned error:`, err?.message || err);
-        if (err?.message?.includes('429') || err?.message?.includes('RESOURCE_EXHAUSTED')) {
+        const errMsg = err?.message || '';
+        if (
+          errMsg.includes('429') ||
+          errMsg.includes('RESOURCE_EXHAUSTED') ||
+          errMsg.includes('401') ||
+          errMsg.includes('403') ||
+          errMsg.includes('ACCOUNT_STATE_INVALID') ||
+          errMsg.includes('API_KEY_INVALID')
+        ) {
           currentKeyIndex++;
         }
         await new Promise((r) => setTimeout(r, 800));
