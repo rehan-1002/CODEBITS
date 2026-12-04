@@ -26,7 +26,7 @@ export function getGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({ apiKey: key });
 }
 
-export const GEMINI_MODEL_CASCADE = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'];
+export const GEMINI_MODEL_CASCADE = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
 
 export function sanitizeGeminiErrorMessage(err: any): string {
   const rawMsg = typeof err === 'string' ? err : err?.message || JSON.stringify(err);
@@ -68,48 +68,48 @@ export async function generateContentWithFailover(options: {
   let lastError: any = null;
 
   for (const model of GEMINI_MODEL_CASCADE) {
-    for (let attempt = 0; attempt <= 1; attempt++) {
-      try {
-        const ai = getGeminiClient();
-        const config = {
-          ...options.config,
-        };
-        if (model.includes('2.5') || model.includes('2.0')) {
-          config.thinkingConfig = options.config?.thinkingConfig ?? { thinkingBudget: 0 };
-        } else {
-          delete config.thinkingConfig;
-        }
-        const response = await ai.models.generateContent({
-          model,
-          contents: options.contents,
-          config,
-        });
-
-        if (response.text) {
-          return { text: response.text, modelUsed: model };
-        }
-      } catch (err: any) {
-        const errMsg = err?.message || '';
-        const isNotFound = errMsg.includes('404') || errMsg.includes('NOT_FOUND');
-        if (!lastError || !isNotFound) {
-          lastError = err;
-        }
-        console.warn(`[GEMINI FAILOVER] Model ${model} (attempt ${attempt + 1}) returned error:`, errMsg || err);
-        if (isNotFound) {
-          break;
-        }
-        if (
-          errMsg.includes('429') ||
-          errMsg.includes('RESOURCE_EXHAUSTED') ||
-          errMsg.includes('401') ||
-          errMsg.includes('403') ||
-          errMsg.includes('ACCOUNT_STATE_INVALID') ||
-          errMsg.includes('API_KEY_INVALID')
-        ) {
-          currentKeyIndex++;
-        }
-        await new Promise((r) => setTimeout(r, 800));
+    try {
+      const ai = getGeminiClient();
+      const config = {
+        ...options.config,
+      };
+      if (model.includes('lite')) {
+        delete config.thinkingConfig;
+      } else if (model.includes('3.5') || model.includes('3.8')) {
+        config.thinkingConfig = options.config?.thinkingConfig ?? { thinkingLevel: 'MINIMAL' };
+      } else if (model.includes('2.5') || model.includes('2.0')) {
+        config.thinkingConfig = options.config?.thinkingConfig ?? { thinkingBudget: 0 };
+      } else {
+        delete config.thinkingConfig;
       }
+
+      const response = await ai.models.generateContent({
+        model,
+        contents: options.contents,
+        config,
+      });
+
+      if (response.text) {
+        return { text: response.text, modelUsed: model };
+      }
+    } catch (err: any) {
+      const errMsg = err?.message || '';
+      const isNotFound = errMsg.includes('404') || errMsg.includes('NOT_FOUND');
+      if (!lastError || !isNotFound) {
+        lastError = err;
+      }
+      console.warn(`[GEMINI FAILOVER] Model ${model} returned error:`, errMsg || err);
+      if (
+        errMsg.includes('429') ||
+        errMsg.includes('RESOURCE_EXHAUSTED') ||
+        errMsg.includes('401') ||
+        errMsg.includes('403') ||
+        errMsg.includes('ACCOUNT_STATE_INVALID') ||
+        errMsg.includes('API_KEY_INVALID')
+      ) {
+        currentKeyIndex++;
+      }
+      await new Promise((r) => setTimeout(r, 300));
     }
   }
 
