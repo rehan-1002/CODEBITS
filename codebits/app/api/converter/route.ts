@@ -55,6 +55,8 @@ function stripAiGeneratedSolutions(text: string): string {
   if (cleaned.startsWith("```") && cleaned.endsWith("```")) {
     cleaned = cleaned.replace(/^```[a-zA-Z]*\n?/, "").replace(/\n?```$/, "");
   }
+  // Strip any leading conversational intro lines (e.g. "Here is the transcribed text...")
+  cleaned = cleaned.replace(/^Here (?:is|are) the [^\n]*:\s*\n+(?:---\s*\n+)?/i, "");
   return cleaned.trim();
 }
 
@@ -242,8 +244,7 @@ CRITICAL MATHEMATICS, PHYSICS, CHEMISTRY & EQUATION RULES:
 - Preserve all Question numbers verbatim (e.g. "Q.1", "Question 1:", "1.", "2(a)", "Problem 4:").
 - Preserve marks/weightage indicators (e.g. "[4 Marks]", "[5 M]").
 - For multiple-choice questions, keep each option on its own line: (A), (B), (C), (D).
-- Format document sections with Markdown headers (# for Document Title, ## for Sections, ### for Questions).
-- Do not add any conversational remarks, commentary, or summaries; output only the reconstructed document.`;
+- Format document sections with Markdown headers (# for Document Title, ## for Sections, ### for Questions).`;
 }
 
 export async function POST(req: NextRequest) {

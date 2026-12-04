@@ -26,7 +26,7 @@ export function getGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({ apiKey: key });
 }
 
-export const GEMINI_MODEL_CASCADE = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
+export const GEMINI_MODEL_CASCADE = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
 
 export function sanitizeGeminiErrorMessage(err: any): string {
   if (!err) {
@@ -97,7 +97,7 @@ export async function generateContentWithFailover(options: {
         delete config.thinkingConfig;
       }
 
-      const perModelTimeoutMs = model.includes('lite') ? 16000 : 40000;
+      const perModelTimeoutMs = model.includes('lite') ? 16000 : 54000;
 
       const runOnce = async (overrideTemp?: number, recitationSafe?: boolean) => {
         const callConfig = overrideTemp !== undefined ? { ...config, temperature: overrideTemp } : { ...config };
