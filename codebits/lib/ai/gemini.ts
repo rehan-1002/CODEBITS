@@ -26,7 +26,7 @@ export function getGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({ apiKey: key });
 }
 
-export const GEMINI_MODEL_CASCADE = ['gemini-2.5-flash', 'gemini-3.5-flash-lite'];
+export const GEMINI_MODEL_CASCADE = ['gemini-3.5-flash-lite', 'gemini-2.5-flash'];
 
 export function sanitizeGeminiErrorMessage(err: any): string {
   const rawMsg = typeof err === 'string' ? err : err?.message || JSON.stringify(err);
@@ -92,6 +92,9 @@ export async function generateContentWithFailover(options: {
         lastError = err;
         console.warn(`[GEMINI FAILOVER] Model ${model} (attempt ${attempt + 1}) returned error:`, err?.message || err);
         const errMsg = err?.message || '';
+        if (errMsg.includes('404') || errMsg.includes('NOT_FOUND')) {
+          break;
+        }
         if (
           errMsg.includes('429') ||
           errMsg.includes('RESOURCE_EXHAUSTED') ||
