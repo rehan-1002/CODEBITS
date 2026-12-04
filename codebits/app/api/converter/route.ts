@@ -42,7 +42,7 @@ function extractRawTextFromPdfBuffer(buffer: Buffer): string {
 }
 
 const VERBATIM_SYSTEM_INSTRUCTION =
-  "You are a strict verbatim OCR document scanner and transcriber. Transcribe all printed text, questions, options, formulas, answer keys, and printed solutions verbatim like a photocopier. In multi-column pages, always transcribe the left column completely from top to bottom before moving to the right column. Do not invent your own solutions; faithfully transcribe whatever is printed on the pages verbatim.";
+  "You are an academic OCR document scanner and transcriber. Accurately transcribe all printed text, questions, options, formulas, answer keys, and printed solutions from the provided pages. In multi-column pages, always transcribe the left column completely from top to bottom before moving to the right column. Do not invent your own solutions; faithfully transcribe whatever is printed on the pages.";
 
 function stripAiGeneratedSolutions(text: string): string {
   if (!text) return "";
@@ -121,8 +121,8 @@ function getAcademicReconstructionPrompt(options: { isImage: boolean; rangeLabel
   const { isImage, rangeLabel } = options;
   const label = rangeLabel ? ` for ${rangeLabel}` : "";
   const intro = isImage
-    ? `You are an elite academic document and mathematical question scanner. Reconstruct all printed text, handwritten equations, questions, matrices, and tables from this image${label} verbatim like a photocopier.`
-    : `You are a master academic document and mathematical question bank reconstruction engine. Reconstruct all text, sections, questions, matrices, and tables from this document${label} verbatim like a photocopier.`;
+    ? `You are an elite academic document and mathematical question scanner. Accurately transcribe all printed text, handwritten equations, questions, matrices, and tables from this image${label}.`
+    : `You are a master academic document and mathematical question bank reconstruction engine. Accurately transcribe all text, sections, questions, matrices, and tables from this document${label}.`;
 
   return `${intro}
 
@@ -404,7 +404,7 @@ export async function POST(req: NextRequest) {
           ],
           config: {
             systemInstruction: VERBATIM_SYSTEM_INSTRUCTION,
-            temperature: 0.0,
+            temperature: 0.1,
           },
         });
 
@@ -453,12 +453,13 @@ export async function POST(req: NextRequest) {
         let bufferToProcess = buffer;
         let mimeType = getImageMimeType(originalName, file.type);
 
-        // Pre-optimize large images before sending to AI Vision to speed up response and avoid timeouts
-        if (buffer.length > 500 * 1024) {
+        // Normalize orientation & pre-optimize images before sending to AI Vision
+        if (buffer.length > 500 * 1024 || mimeType === "image/bmp" || originalName.toLowerCase().endsWith(".bmp")) {
           try {
             bufferToProcess = await sharp(buffer)
+              .rotate()
               .resize({ width: 1800, height: 1800, fit: "inside", withoutEnlargement: true })
-              .jpeg({ quality: 85 })
+              .jpeg({ quality: 88 })
               .toBuffer();
             mimeType = "image/jpeg";
           } catch (sharpErr) {
@@ -486,7 +487,7 @@ export async function POST(req: NextRequest) {
           ],
           config: {
             systemInstruction: VERBATIM_SYSTEM_INSTRUCTION,
-            temperature: 0.0,
+            temperature: 0.1,
           },
         });
 
@@ -699,7 +700,7 @@ export async function POST(req: NextRequest) {
           ],
           config: {
             systemInstruction: VERBATIM_SYSTEM_INSTRUCTION,
-            temperature: 0.0,
+            temperature: 0.1,
           },
         });
 

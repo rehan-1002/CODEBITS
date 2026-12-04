@@ -26,7 +26,7 @@ export function getGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({ apiKey: key });
 }
 
-export const GEMINI_MODEL_CASCADE = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+export const GEMINI_MODEL_CASCADE = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
 
 export function sanitizeGeminiErrorMessage(err: any): string {
   if (!err) {
@@ -86,16 +86,37 @@ export async function generateContentWithFailover(options: {
         delete config.thinkingConfig;
       }
 
-      const response = await ai.models.generateContent({
-        model,
-        contents: options.contents,
-        config,
-      });
+      const runOnce = async (overrideTemp?: number) => {
+        const callConfig = overrideTemp !== undefined ? { ...config, temperature: overrideTemp } : config;
+        const response = await ai.models.generateContent({
+          model,
+          contents: options.contents,
+          config: callConfig,
+        });
+        const partsText = response.candidates?.[0]?.content?.parts
+          ?.map((p: any) => (typeof p?.text === 'string' ? p.text : ''))
+          .join('')
+          .trim();
+        const resolvedText = (response.text && response.text.trim()) || partsText || '';
+        return { resolvedText, response };
+      };
 
-      if (response.text && response.text.trim().length > 0) {
-        return { text: response.text, modelUsed: model };
+      let { resolvedText, response } = await runOnce();
+      if (!resolvedText && (config.temperature === 0 || config.temperature === undefined)) {
+        const cand = response.candidates?.[0];
+        console.warn(
+          `[GEMINI FAILOVER] Model ${model} returned empty at temp=${config.temperature} (finishReason=${cand?.finishReason}). Retrying with temperature=0.2...`
+        );
+        const retry = await runOnce(0.2);
+        resolvedText = retry.resolvedText;
+        response = retry.response;
       }
-      lastError = new Error(`Model ${model} returned an empty response.`);
+
+      if (resolvedText) {
+        return { text: resolvedText, modelUsed: model };
+      }
+      const finishReason = response.candidates?.[0]?.finishReason || 'UNKNOWN';
+      lastError = new Error(`Model ${model} returned an empty response (${finishReason}).`);
     } catch (err: any) {
       const errMsg = err?.message || '';
       const isNotFound = errMsg.includes('404') || errMsg.includes('NOT_FOUND');
