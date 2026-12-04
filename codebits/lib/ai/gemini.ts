@@ -29,6 +29,9 @@ export function getGeminiClient(): GoogleGenAI {
 export const GEMINI_MODEL_CASCADE = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
 
 export function sanitizeGeminiErrorMessage(err: any): string {
+  if (!err) {
+    return 'No response received from AI model. Please try again.';
+  }
   const rawMsg = typeof err === 'string' ? err : err?.message || JSON.stringify(err);
 
   if (
@@ -89,9 +92,10 @@ export async function generateContentWithFailover(options: {
         config,
       });
 
-      if (response.text) {
+      if (response.text && response.text.trim().length > 0) {
         return { text: response.text, modelUsed: model };
       }
+      lastError = new Error(`Model ${model} returned an empty response.`);
     } catch (err: any) {
       const errMsg = err?.message || '';
       const isNotFound = errMsg.includes('404') || errMsg.includes('NOT_FOUND');
