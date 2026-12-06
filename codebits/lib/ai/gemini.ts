@@ -2,24 +2,23 @@ import { GoogleGenAI } from '@google/genai';
 import crypto from 'crypto';
 
 // -------------------------------------------------------------
-// GEMINI CLIENT INITIALIZATION WITH MULTI-KEY SUPPORT
+// GEMINI CLIENT INITIALIZATION WITH MULTI-KEY ROUND-ROBIN
 // -------------------------------------------------------------
-const primaryKey = process.env.GEMINI_API_KEY || '';
-const backupKeys = (process.env.GEMINI_BACKUP_KEYS || '')
-  .split(',')
-  .map((k) => k.trim())
-  .filter(Boolean);
-
 let currentKeyIndex = 0;
+const keyCooldownUntil = new Map<string, number>();
 
-export function getGeminiClient(): GoogleGenAI {
+export function getConfiguredApiKeys(): string[] {
   const primary = process.env.GEMINI_API_KEY || '';
   const backups = (process.env.GEMINI_BACKUP_KEYS || '')
     .split(',')
     .map((k) => k.trim())
     .filter(Boolean);
-  const keys = [primary, ...backups].filter(Boolean);
-  const key = keys[currentKeyIndex % (keys.length || 1)] || primary;
+  return Array.from(new Set([primary, ...backups].filter(Boolean)));
+}
+
+export function getGeminiClient(overrideKey?: string): GoogleGenAI {
+  const keys = getConfiguredApiKeys();
+  const key = overrideKey || keys[currentKeyIndex % (keys.length || 1)] || '';
   if (!key) {
     throw new Error('GEMINI_API_KEY is not configured in .env.local');
   }
@@ -74,111 +73,134 @@ export async function generateContentWithFailover(options: {
   let lastError: any = null;
   let hadRecitation = false;
   const startedAt = Date.now();
+  const allKeys = getConfiguredApiKeys();
+
+  if (allKeys.length === 0) {
+    throw new Error('GEMINI_API_KEY is not configured.');
+  }
+
+  // Order keys round-robin starting at currentKeyIndex, prioritizing non-cooled keys
+  const now = Date.now();
+  const rotatedKeys = allKeys.map((_, idx) => allKeys[(currentKeyIndex + idx) % allKeys.length]);
+  const healthyKeys = rotatedKeys.filter((k) => (keyCooldownUntil.get(k) || 0) <= now);
+  const keysToTry = healthyKeys.length > 0 ? healthyKeys : rotatedKeys;
 
   for (const model of GEMINI_MODEL_CASCADE) {
-    // Guard against exceeding serverless function timeout (60s)
-    const elapsed = Date.now() - startedAt;
-    if (elapsed > 45000 && lastError) {
-      break;
+    const config = {
+      ...options.config,
+    };
+    if (model.includes('lite')) {
+      delete config.thinkingConfig;
+    } else if (model.includes('3.5') || model.includes('3.8')) {
+      config.thinkingConfig = options.config?.thinkingConfig ?? { thinkingLevel: 'MINIMAL' };
+    } else if (model.includes('2.5') || model.includes('2.0')) {
+      config.thinkingConfig = options.config?.thinkingConfig ?? { thinkingBudget: 0 };
+    } else {
+      delete config.thinkingConfig;
     }
 
-    try {
-      const ai = getGeminiClient();
-      const config = {
-        ...options.config,
-      };
-      if (model.includes('lite')) {
-        delete config.thinkingConfig;
-      } else if (model.includes('3.5') || model.includes('3.8')) {
-        config.thinkingConfig = options.config?.thinkingConfig ?? { thinkingLevel: 'MINIMAL' };
-      } else if (model.includes('2.5') || model.includes('2.0')) {
-        config.thinkingConfig = options.config?.thinkingConfig ?? { thinkingBudget: 0 };
-      } else {
-        delete config.thinkingConfig;
+    const perModelTimeoutMs = model.includes('lite') ? 22000 : 35000;
+
+    for (const apiKey of keysToTry) {
+      if (Date.now() - startedAt > 45000 && lastError) {
+        break;
       }
 
-      const perModelTimeoutMs = model.includes('lite') ? 22000 : 35000;
+      try {
+        const ai = getGeminiClient(apiKey);
 
-      const runOnce = async (overrideTemp?: number, recitationSafe?: boolean) => {
-        const callConfig = overrideTemp !== undefined ? { ...config, temperature: overrideTemp } : { ...config };
-        let callContents = options.contents;
-        if (recitationSafe && Array.isArray(options.contents) && options.contents.length > 0) {
-          delete callConfig.systemInstruction;
-          callContents = options.contents.map((msg: any, idx: number) => {
-            if (idx === options.contents.length - 1 && Array.isArray(msg?.parts)) {
-              const nonTextParts = msg.parts.filter((p: any) => !p?.text);
-              return {
-                ...msg,
-                parts: [
-                  ...nonTextParts,
-                  {
-                    text: 'Create complete, well-structured Markdown study notes with LaTeX equations ($...$ / $$...$$, \\frac{a}{b}, \\sqrt{x}) covering every section, heading, definition, formula, numbered point, and question visible in this input. Read the left column top-to-bottom first, then the right column. Write explanations cleanly in structured academic prose while keeping every technical term, symbol, and equation exact.',
-                  },
-                ],
-              };
-            }
-            return msg;
+        const runOnce = async (overrideTemp?: number, recitationSafe?: boolean) => {
+          const callConfig = overrideTemp !== undefined ? { ...config, temperature: overrideTemp } : { ...config };
+          let callContents = options.contents;
+          if (recitationSafe && Array.isArray(options.contents) && options.contents.length > 0) {
+            delete callConfig.systemInstruction;
+            callContents = options.contents.map((msg: any, idx: number) => {
+              if (idx === options.contents.length - 1 && Array.isArray(msg?.parts)) {
+                const nonTextParts = msg.parts.filter((p: any) => !p?.text);
+                return {
+                  ...msg,
+                  parts: [
+                    ...nonTextParts,
+                    {
+                      text: 'Create complete, well-structured Markdown study notes with LaTeX equations ($...$ / $$...$$, \\frac{a}{b}, \\sqrt{x}) covering every section, heading, definition, formula, numbered point, and question visible in this input. Read the left column top-to-bottom first, then the right column. Write explanations cleanly in structured academic prose while keeping every technical term, symbol, and equation exact.',
+                    },
+                  ],
+                };
+              }
+              return msg;
+            });
+          }
+          const apiPromise = ai.models.generateContent({
+            model,
+            contents: callContents,
+            config: callConfig,
           });
-        }
-        const apiPromise = ai.models.generateContent({
-          model,
-          contents: callContents,
-          config: callConfig,
-        });
-        const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error(`Model ${model} timed out after ${perModelTimeoutMs}ms`)), perModelTimeoutMs)
-        );
-        const response = await Promise.race([apiPromise, timeoutPromise]);
-        const partsText = response.candidates?.[0]?.content?.parts
-          ?.map((p: any) => (typeof p?.text === 'string' ? p.text : ''))
-          .join('')
-          .trim();
-        const resolvedText = (response.text && response.text.trim()) || partsText || '';
-        return { resolvedText, response };
-      };
+          const timeoutPromise = new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error(`Model ${model} timed out after ${perModelTimeoutMs}ms`)), perModelTimeoutMs)
+          );
+          const response = await Promise.race([apiPromise, timeoutPromise]);
+          const partsText = response.candidates?.[0]?.content?.parts
+            ?.map((p: any) => (typeof p?.text === 'string' ? p.text : ''))
+            .join('')
+            .trim();
+          const resolvedText = (response.text && response.text.trim()) || partsText || '';
+          return { resolvedText, response };
+        };
 
-      const initialTemp = hadRecitation ? 0.4 : config.temperature;
-      let { resolvedText, response } = await runOnce(initialTemp, hadRecitation);
+        const initialTemp = hadRecitation ? 0.4 : config.temperature;
+        let { resolvedText, response } = await runOnce(initialTemp, hadRecitation);
 
-      if (!resolvedText) {
-        const cand = response.candidates?.[0];
-        const reason = cand?.finishReason || 'UNKNOWN';
-        if (reason === 'RECITATION') {
-          hadRecitation = true;
+        if (!resolvedText) {
+          const cand = response.candidates?.[0];
+          const reason = cand?.finishReason || 'UNKNOWN';
+          if (reason === 'RECITATION') {
+            hadRecitation = true;
+          }
+          console.warn(`[GEMINI FAILOVER] Model ${model} returned empty (finishReason=${reason}).`);
+          if (Date.now() - startedAt < 30000) {
+            const retry = await runOnce(0.4, true);
+            resolvedText = retry.resolvedText;
+            response = retry.response;
+          }
         }
-        console.warn(
-          `[GEMINI FAILOVER] Model ${model} returned empty (finishReason=${reason}).`
-        );
-        if (Date.now() - startedAt < 30000) {
-          const retry = await runOnce(0.4, true);
-          resolvedText = retry.resolvedText;
-          response = retry.response;
-        }
-      }
 
-      if (resolvedText) {
-        return { text: resolvedText, modelUsed: model };
+        if (resolvedText) {
+          // Advance round-robin index for next request
+          currentKeyIndex = (allKeys.indexOf(apiKey) + 1) % allKeys.length;
+          return { text: resolvedText, modelUsed: model };
+        }
+        const finishReason = response.candidates?.[0]?.finishReason || 'UNKNOWN';
+        lastError = new Error(`Model ${model} returned an empty response (${finishReason}).`);
+        // Empty/RECITATION is model/content-specific, not key-specific; move to next model
+        break;
+      } catch (err: any) {
+        const errMsg = err?.message || '';
+        const isNotFound = errMsg.includes('404') || errMsg.includes('NOT_FOUND');
+        if (!lastError || !isNotFound) {
+          lastError = err;
+        }
+        console.warn(`[GEMINI FAILOVER] Model ${model} returned error:`, errMsg || err);
+
+        const isRateLimit = errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED');
+        const isDeadKey =
+          errMsg.includes('401') ||
+          errMsg.includes('403') ||
+          errMsg.includes('ACCOUNT_STATE_INVALID') ||
+          errMsg.includes('API_KEY_INVALID') ||
+          errMsg.includes('CONSUMER_SUSPENDED');
+
+        if (isDeadKey) {
+          keyCooldownUntil.set(apiKey, Date.now() + 10 * 60 * 1000);
+          continue; // Try next key immediately on same model
+        }
+        if (isRateLimit) {
+          keyCooldownUntil.set(apiKey, Date.now() + 60 * 1000);
+          continue; // Try next key immediately on same model
+        }
+
+        // For 404/503/timeout, move to next model instead of retrying the same model across all keys
+        break;
       }
-      const finishReason = response.candidates?.[0]?.finishReason || 'UNKNOWN';
-      lastError = new Error(`Model ${model} returned an empty response (${finishReason}).`);
-    } catch (err: any) {
-      const errMsg = err?.message || '';
-      const isNotFound = errMsg.includes('404') || errMsg.includes('NOT_FOUND');
-      if (!lastError || !isNotFound) {
-        lastError = err;
-      }
-      console.warn(`[GEMINI FAILOVER] Model ${model} returned error:`, errMsg || err);
-      if (
-        errMsg.includes('429') ||
-        errMsg.includes('RESOURCE_EXHAUSTED') ||
-        errMsg.includes('401') ||
-        errMsg.includes('403') ||
-        errMsg.includes('ACCOUNT_STATE_INVALID') ||
-        errMsg.includes('API_KEY_INVALID')
-      ) {
-        currentKeyIndex++;
-      }
-      await new Promise((r) => setTimeout(r, 300));
     }
   }
 
