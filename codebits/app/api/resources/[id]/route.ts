@@ -13,18 +13,25 @@ export async function GET(
   try {
     const { id } = await params;
 
+    const token = req.cookies.get(COOKIE_NAME)?.value;
+    const user = token ? await verifySessionToken(token) : null;
+
     await connectToDatabase();
 
     // Check if ID is a valid MongoDB ObjectId to prevent CastError / NoSQL injection
     let doc = null;
     if (isValidObjectId(id)) {
-      doc = await ResourceModel.findByIdAndUpdate(
-        id,
-        { $inc: { view_count: 1 } },
-        { returnDocument: 'after' }
-      )
+      doc = await ResourceModel.findById(id)
         .select('title subject branch semester scheme category file_url gridfs_id file_size page_count uploader_id uploader_name uploader_role status view_count createdAt')
         .lean();
+
+      if (doc) {
+        if (doc.status !== 'approved' && user?.role !== 'admin') {
+          return NextResponse.json({ success: false, error: 'Resource not found' }, { status: 404 });
+        }
+        await ResourceModel.updateOne({ _id: id }, { $inc: { view_count: 1 } });
+        doc.view_count = (doc.view_count || 0) + 1;
+      }
 
       if (!doc) {
         const qp = await QuestionPaperModel.findByIdAndUpdate(

@@ -14,25 +14,33 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const branch = url.searchParams.get("branch");
     const semester = url.searchParams.get("semester");
-    const query = url.searchParams.get("q");
+    const query = url.searchParams.get("q")?.trim();
 
-    const filter: Record<string, any> = {};
+    const andConditions: Record<string, any>[] = [];
 
     if (branch && branch !== "ALL") {
-      filter.$or = [{ branch }, { branch: "ALL" }];
+      andConditions.push({ $or: [{ branch }, { branch: "ALL" }] });
     }
 
     if (semester && semester !== "ALL") {
-      filter.semester = Number(semester);
+      const semNum = Number(semester);
+      if (!Number.isNaN(semNum)) {
+        andConditions.push({ semester: semNum });
+      }
     }
 
     if (query) {
-      filter.$or = [
-        { title: { $regex: query, $options: "i" } },
-        { subject: { $regex: query, $options: "i" } },
-        { faculty: { $regex: query, $options: "i" } },
-      ];
+      const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      andConditions.push({
+        $or: [
+          { title: { $regex: escapedQuery, $options: "i" } },
+          { subject: { $regex: escapedQuery, $options: "i" } },
+          { faculty: { $regex: escapedQuery, $options: "i" } },
+        ],
+      });
     }
+
+    const filter: Record<string, any> = andConditions.length > 0 ? { $and: andConditions } : {};
 
     const [liveSession, lectures] = await Promise.all([
       Lecture.findOne({ isLive: true }).sort({ updatedAt: -1 }),

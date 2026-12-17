@@ -252,7 +252,7 @@ export async function POST(req: NextRequest) {
     // Verify Admin Authorization: Document Converter API is strictly restricted to Administrators
     const token = req.cookies.get(COOKIE_NAME)?.value;
     const user = token ? await verifySessionToken(token) : null;
-    if (user && user.role !== "admin") {
+    if (!user || user.role !== "admin") {
       return NextResponse.json(
         { error: "Administrative privileges required. Document Converter is restricted to administrators." },
         { status: 403 }

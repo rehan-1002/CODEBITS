@@ -53,13 +53,10 @@ export default async function ViewerPage({ params }: ViewerPageProps) {
   try {
     await connectToDatabase();
     if (isValidObjectId(id)) {
-      const dbDoc = await ResourceModel.findByIdAndUpdate(
-        id,
-        { $inc: { view_count: 1 } },
-        { returnDocument: 'after' }
-      ).lean();
+      const dbDoc = await ResourceModel.findById(id).lean();
 
-      if (dbDoc) {
+      if (dbDoc && (dbDoc.status === 'approved' || user.role === 'admin')) {
+        await ResourceModel.updateOne({ _id: id }, { $inc: { view_count: 1 } });
         resource = {
           id: dbDoc._id.toString(),
           title: dbDoc.title,
@@ -68,7 +65,7 @@ export default async function ViewerPage({ params }: ViewerPageProps) {
           category: dbDoc.category,
           file_url: dbDoc.file_url || `/api/resources/${id}/file`,
         };
-      } else {
+      } else if (!dbDoc) {
         const qp = await QuestionPaperModel.findByIdAndUpdate(
           id,
           { $inc: { view_count: 1 } },

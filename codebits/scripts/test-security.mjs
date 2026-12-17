@@ -73,7 +73,10 @@ assert(
 // TEST 5: Live Database Connectivity & Model Validation
 console.log('\n[TEST GROUP 4: MongoDB Atlas Cluster Integrity]');
 try {
-  const uri = process.env.MONGODB_URI || 'mongodb+srv://rehxnnn0_db_user:afifa1002@cluster0.vcfz6z2.mongodb.net/codebits?retryWrites=true&w=majority&appName=Cluster0';
+  const uri = process.env.MONGODB_URI;
+  if (!uri) {
+    throw new Error('MONGODB_URI is not set in environment (.env.local)');
+  }
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 8000 });
   assert('Successfully verified active live connection to MongoDB Atlas', mongoose.connection.readyState === 1);
   

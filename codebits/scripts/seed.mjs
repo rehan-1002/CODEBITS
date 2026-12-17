@@ -120,26 +120,35 @@ async function seed() {
     await mongoose.connect(uri, { serverSelectionTimeoutMS: 8000 });
     console.log('✅ Connected successfully to database:', mongoose.connection.name);
 
-    // 1. Seed / verify Admin User
-    const existingAdmin = await User.findOne({
-      $or: [{ username: 'codebits' }, { phone: '9920336099' }],
-    });
+    // 1. Seed / verify Admin User (uses ADMIN_* environment variables)
+    const adminUsername = (process.env.ADMIN_USERNAME || 'codebits').trim().toLowerCase();
+    const adminPhone = (process.env.ADMIN_PHONE || '').replace(/\D/g, '');
+    const adminEmail = (process.env.ADMIN_EMAIL || 'mrf@codebits.ac.in').trim().toLowerCase();
+    const adminPassword = process.env.ADMIN_PASSWORD;
 
-    if (!existingAdmin) {
-      const salt = await bcrypt.genSalt(10);
-      const passwordHash = await bcrypt.hash('codebits@mrf', salt);
-      await User.create({
-        fullName: 'Prof. Rohit Falake (M.R.F)',
-        username: 'codebits',
-        email: 'mrf@codebits.ac.in',
-        phone: '9920336099',
-        passwordHash,
-        role: 'admin',
-        department: 'Computer Engineering',
+    if (adminPassword && adminPhone) {
+      const existingAdmin = await User.findOne({
+        $or: [{ username: adminUsername }, { phone: adminPhone }],
       });
-      console.log('✅ Admin user created: codebits (phone: 9920336099 / pass: codebits@mrf)');
+
+      if (!existingAdmin) {
+        const salt = await bcrypt.genSalt(10);
+        const passwordHash = await bcrypt.hash(adminPassword, salt);
+        await User.create({
+          fullName: process.env.ADMIN_FULL_NAME || 'Prof. Rohit Falake (M.R.F)',
+          username: adminUsername,
+          email: adminEmail,
+          phone: adminPhone,
+          passwordHash,
+          role: 'admin',
+          department: 'Computer Engineering',
+        });
+        console.log(`✅ Admin user created: ${adminUsername}`);
+      } else {
+        console.log('ℹ️ Admin user already exists.');
+      }
     } else {
-      console.log('ℹ️ Admin user already exists.');
+      console.log('ℹ️ Skipping admin seed (ADMIN_PASSWORD / ADMIN_PHONE not set in .env.local).');
     }
 
     // 2. Seed Resources if none exist

@@ -5,9 +5,13 @@ import { connectToDatabase } from '@/lib/db';
 import { User, IUser } from '@/models/User';
 import { Profile } from '@/types/auth';
 
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || 'codebits_mrf_mumbai_university_super_secret_key_2026_secure'
-);
+function getJwtSecret(): Uint8Array {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('JWT_SECRET environment variable is not configured.');
+  }
+  return new TextEncoder().encode(secret);
+}
 
 export const COOKIE_NAME = 'codebits_token';
 
@@ -51,12 +55,12 @@ export async function createSessionToken(profile: Profile, remember = true): Pro
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime(exp)
-    .sign(JWT_SECRET);
+    .sign(getJwtSecret());
 }
 
 export async function verifySessionToken(token: string): Promise<Profile | null> {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
+    const { payload } = await jwtVerify(token, getJwtSecret());
     return {
       id: payload.id as string,
       full_name: payload.full_name as string,
@@ -82,21 +86,30 @@ export async function comparePassword(plain: string, hashed: string): Promise<bo
 }
 
 // -------------------------------------------------------------
-// SEED OFFICIAL ADMIN (Prof. MRF / CODEBITS)
+// SEED OFFICIAL ADMIN (Requires ADMIN_PASSWORD in env if creating)
 // -------------------------------------------------------------
 export async function ensureAdminUser(): Promise<void> {
+  const adminUsername = (process.env.ADMIN_USERNAME || 'codebits').trim().toLowerCase();
+  const adminPhone = sanitizePhone(process.env.ADMIN_PHONE || '');
+  const adminEmail = (process.env.ADMIN_EMAIL || 'mrf@codebits.ac.in').trim().toLowerCase();
+  const adminPassword = process.env.ADMIN_PASSWORD;
+
+  if (!adminPassword || !adminPhone) {
+    return;
+  }
+
   await connectToDatabase();
   const existingAdmin = await User.findOne({
-    $or: [{ username: 'codebits' }, { phone: '9920336099' }],
+    $or: [{ username: adminUsername }, { phone: adminPhone }],
   });
 
   if (!existingAdmin) {
-    const passwordHash = await hashPassword('codebits@mrf');
+    const passwordHash = await hashPassword(adminPassword);
     await User.create({
-      fullName: 'Prof. Rohit Falake (M.R.F)',
-      username: 'codebits',
-      email: 'mrf@codebits.ac.in',
-      phone: '9920336099',
+      fullName: process.env.ADMIN_FULL_NAME || 'Prof. Rohit Falake (M.R.F)',
+      username: adminUsername,
+      email: adminEmail,
+      phone: adminPhone,
       passwordHash,
       role: 'admin',
       department: 'Computer Engineering',

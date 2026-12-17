@@ -3,12 +3,19 @@ import { isValidObjectId } from 'mongoose';
 import { Readable } from 'stream';
 import { connectToDatabase } from '@/lib/db';
 import { getGridFSDownloadStream } from '@/lib/storage';
+import { verifySessionToken, COOKIE_NAME } from '@/lib/auth-server';
 
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ fileId: string }> }
 ) {
   try {
+    const token = req.cookies.get(COOKIE_NAME)?.value;
+    const user = token ? await verifySessionToken(token) : null;
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Authentication required.' }, { status: 401 });
+    }
+
     const { fileId } = await params;
     await connectToDatabase();
 

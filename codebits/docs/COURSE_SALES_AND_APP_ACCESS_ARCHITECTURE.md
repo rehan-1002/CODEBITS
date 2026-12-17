@@ -102,7 +102,7 @@ sequenceDiagram
     > *"Thank you for enrolling! Your course access inside the Sir MRF mobile application is being activated for registered mobile number **+91 9820012345** within 15–30 minutes."*
 
 ### 3.4 Step 4: Admin Fulfillment Console (`/admin/orders`)
-- Sir or Admin logs into CodeBits Admin Console (`CODEBITS` / `codebits@mrf`).
+- Sir or Admin logs into CodeBits Admin Console using their administrator credentials.
 - A dedicated **"Course Orders"** dashboard displays:
   - Live feed of all paid orders.
   - One-click copy for the student's mobile number.

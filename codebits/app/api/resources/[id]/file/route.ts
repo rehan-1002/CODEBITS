@@ -8,6 +8,7 @@ import { ResourceModel } from '@/models/Resource';
 import { QuestionPaperModel } from '@/models/QuestionPaper';
 import { EntrancePaperModel } from '@/models/EntrancePaper';
 import { getGridFSDownloadStream } from '@/lib/storage';
+import { verifySessionToken, COOKIE_NAME } from '@/lib/auth-server';
 
 export async function GET(
   req: NextRequest,
@@ -15,6 +16,8 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+    const token = req.cookies.get(COOKIE_NAME)?.value;
+    const user = token ? await verifySessionToken(token) : null;
     await connectToDatabase();
 
     if (!isValidObjectId(id)) {
@@ -23,6 +26,12 @@ export async function GET(
 
     const doc = await ResourceModel.findById(id).lean();
     if (doc) {
+      if (!user) {
+        return NextResponse.json({ success: false, error: 'Authentication required.' }, { status: 401 });
+      }
+      if (doc.status !== 'approved' && user.role !== 'admin') {
+        return NextResponse.json({ success: false, error: 'Access denied.' }, { status: 403 });
+      }
       // 1. If stored in MongoDB GridFS, stream directly
       if (doc.gridfs_id && isValidObjectId(doc.gridfs_id)) {
         const result = await getGridFSDownloadStream(doc.gridfs_id);
@@ -89,6 +98,9 @@ export async function GET(
     // 2. Try finding in QuestionPaperModel
     const qp = await QuestionPaperModel.findById(id).lean();
     if (qp && qp.pdfUrl) {
+      if (!user) {
+        return NextResponse.json({ success: false, error: 'Authentication required.' }, { status: 401 });
+      }
       try {
         const extRes = await fetch(qp.pdfUrl, {
           headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) CodeBits-Engine/1.0' },

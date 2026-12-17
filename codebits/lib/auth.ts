@@ -1,21 +1,5 @@
 import { Profile, AuthSession, RegisterFormData } from "@/types/auth";
 
-export const DEFAULT_ADMIN_CREDENTIALS = {
-  username: "CODEBITS",
-  phone: "9920336099",
-  password: "codebits@mrf",
-};
-
-export const ADMIN_PROFILE: Profile = {
-  id: "admin-codebits",
-  full_name: "Prof. Rohit Falake (M.R.F)",
-  username: "CODEBITS",
-  email: "mrf@codebits.ac.in",
-  phone: "9920336099",
-  role: "admin",
-  created_at: new Date().toISOString(),
-};
-
 const STORAGE_KEY = "codebits_auth_session";
 
 export function normalizePhone(phoneStr: string): string {
@@ -70,68 +54,6 @@ export interface AuthResult {
   success: boolean;
   user?: Profile;
   error?: string;
-}
-
-export function authenticateUser(identifier: string, password: string, rememberSession = true): AuthResult {
-  const cleanId = identifier.trim();
-  const cleanPass = password.trim();
-
-  if (!cleanId) {
-    return { success: false, error: "Please enter your username, mobile number, or email." };
-  }
-
-  if (!cleanPass) {
-    return { success: false, error: "Please enter your password." };
-  }
-
-  // 1. Check Admin Authentication
-  const isAdminUsername = cleanId.toUpperCase() === DEFAULT_ADMIN_CREDENTIALS.username.toUpperCase();
-  const isAdminPhone = normalizePhone(cleanId) === DEFAULT_ADMIN_CREDENTIALS.phone;
-
-  if (isAdminUsername || isAdminPhone) {
-    if (cleanPass === DEFAULT_ADMIN_CREDENTIALS.password) {
-      setSession(ADMIN_PROFILE, rememberSession);
-      return { success: true, user: ADMIN_PROFILE };
-    } else {
-      return { success: false, error: "Incorrect password for administrator (CODEBITS)." };
-    }
-  }
-
-  // 2. Student Authentication
-  const isNumeric = /^\d+$/.test(cleanId);
-  if (isNumeric) {
-    const phoneClean = normalizePhone(cleanId);
-    if (!/^[6-9]\d{9}$/.test(phoneClean)) {
-      return { success: false, error: "Please provide a valid 10-digit Indian mobile number." };
-    }
-  } else if (cleanId.includes("@")) {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(cleanId)) {
-      return { success: false, error: "Please provide a valid email address format." };
-    }
-  } else {
-    // Neither admin username nor valid format
-    return { 
-      success: false, 
-      error: "User identifier not recognized. Enter 'CODEBITS' for Admin or your student email/mobile." 
-    };
-  }
-
-  if (cleanPass.length < 6) {
-    return { success: false, error: "Password must be at least 6 characters long." };
-  }
-
-  const studentUser: Profile = {
-    id: `student-${Date.now()}`,
-    full_name: cleanId.includes("@") ? cleanId.split("@")[0] : `Student (+91 ${cleanId.slice(-4)})`,
-    email: cleanId.includes("@") ? cleanId : `student${cleanId.slice(-4)}@mu.ac.in`,
-    phone: isNumeric ? cleanId : "9876543210",
-    role: "student",
-    created_at: new Date().toISOString(),
-  };
-
-  setSession(studentUser, rememberSession);
-  return { success: true, user: studentUser };
 }
 
 // -------------------------------------------------------------
