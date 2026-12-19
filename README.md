@@ -1,6 +1,6 @@
 # CodeBits — Academic Resource Platform & Institutional Portal
 
-Production full-stack web platform for Mumbai University engineering students (Rev-2019 'C' Scheme and NEP-2020) and 11th/12th engineering entrance aspirants (HSC, MHT-CET, JEE Main & Advanced), guided by Prof. Rohit Falake (M.R.F).
+Production full-stack web platform for Mumbai University engineering students (Rev-2019 'C' Scheme and NEP-2020) and 11th/12th engineering entrance aspirants (HSC, MHT-CET, JEE Main & Advanced), for Prof. Rohit Falake (M.R.F).
 
 ---
 
